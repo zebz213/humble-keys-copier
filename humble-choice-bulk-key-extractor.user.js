@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Humble Choice Bulk Key Extractor
 // @namespace    https://violentmonkey.github.io/
-// @version      3.6.3
+// @version      3.7.0
 // @description  Copy every key from a Humble Choice month in one click, label keys for games you already own on Steam, and redeem the rest to your Steam account.
 // @author       zebz213
 // @match        https://www.humblebundle.com/home/library
@@ -923,7 +923,6 @@
     items: [],
     busy: false,
     armed: false,
-    redeemArmed: false,
     failures: [],
     results: new Map(),
     trigger: null,
@@ -943,74 +942,133 @@
   let formatEl = null;
   let toastEl = null;
   let armTimer = 0;
-  let redeemTimer = 0;
   let toastTimer = 0;
 
   const styles = `
-    :host { all: initial; }
+    :host { all: initial;
+      --hbkc-bg: hsl(217 33% 17%);
+      --hbkc-text: hsl(210 40% 98%);
+      --hbkc-border: hsl(215 25% 27%);
+      --hbkc-accent: hsl(262 83% 58%);
+      --hbkc-on-accent: hsl(210 40% 98%);
+      --hbkc-surface: hsl(215 25% 27%);
+      --hbkc-muted: hsl(213 27% 84% / .62);
+      --hbkc-danger: #ff7b72;
+    }
     * { box-sizing: border-box; }
-    .pill, .panel { font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .pill, .panel { font: 13px/1.45 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
     .pill { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; display: flex; align-items: center;
-      gap: 6px; padding: 9px 14px; border: 0; border-radius: 999px; background: #2ea043; color: #fff;
-      font-weight: 600; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
-    .pill:hover { background: #3fb950; }
+      gap: 6px; padding: 9px 14px; border: 0; border-radius: 999px; background: var(--hbkc-accent);
+      color: var(--hbkc-on-accent); font-weight: 600; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+    .pill:hover { filter: brightness(1.1); }
     .panel { position: fixed; right: 16px; bottom: 64px; z-index: 2147483000; width: 420px;
-      max-width: calc(100vw - 32px); max-height: 78vh; display: flex; flex-direction: column;
-      background: #14181d; color: #e6edf3; border: 1px solid #2b333c; border-radius: 12px; overflow: hidden;
+      max-width: calc(100vw - 16px); max-height: 78vh; display: flex; flex-direction: column;
+      background: var(--hbkc-bg); color: var(--hbkc-text);
+      border: 1px solid color-mix(in srgb, var(--hbkc-border) 85%, transparent); border-radius: 12px; overflow: hidden;
       box-shadow: 0 18px 48px rgba(0,0,0,.55); }
     [hidden] { display: none !important; }
     header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
-      padding: 12px 12px 10px 14px; border-bottom: 1px solid #232a32; }
+      padding: 12px 12px 10px 14px; border-bottom: 1px solid color-mix(in srgb, var(--hbkc-border) 70%, transparent); }
     header strong { display: block; font-size: 14px; }
-    .status { display: block; color: #8b949e; font-size: 11.5px; margin-top: 2px; }
-    .close { border: 0; background: transparent; color: #8b949e; font-size: 20px; line-height: 1; cursor: pointer;
+    .status { display: block; color: var(--hbkc-muted); font-size: 11.5px; margin-top: 2px; }
+    .close { border: 0; background: transparent; color: var(--hbkc-muted); font-size: 20px; line-height: 1; cursor: pointer;
       padding: 0 4px; border-radius: 6px; }
-    .close:hover { color: #e6edf3; background: #232a32; }
-    .actions { padding: 10px 14px; border-bottom: 1px solid #232a32; background: #171c22; }
+    .close:hover { color: var(--hbkc-text); background: color-mix(in srgb, var(--hbkc-text) 10%, transparent); }
+    .actions { padding: 10px 14px; border-bottom: 1px solid color-mix(in srgb, var(--hbkc-border) 70%, transparent);
+      background: color-mix(in srgb, var(--hbkc-bg) 92%, var(--hbkc-text) 4%); }
     .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .btn { padding: 8px 10px; border-radius: 7px; border: 1px solid #2ea043; background: #238636; color: #fff;
-      font: inherit; font-weight: 600; cursor: pointer; }
-    .btn:hover:not(:disabled) { background: #2ea043; }
-    .btn.secondary { border-color: #2b333c; background: #21262d; }
-    .btn.secondary:hover:not(:disabled) { background: #2b333c; }
-    .btn.warn { border-color: #d29922; background: #9e6a03; }
-    .btn.warn:hover:not(:disabled) { background: #bb8009; }
+    .btn { padding: 8px 10px; border-radius: 7px; border: 1px solid var(--hbkc-accent); background: var(--hbkc-accent);
+      color: var(--hbkc-on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+    .btn:hover:not(:disabled) { filter: brightness(1.1); }
+    .btn.secondary { border-color: var(--hbkc-border); background: var(--hbkc-surface); color: var(--hbkc-text); }
+    .btn.secondary:hover:not(:disabled) { filter: brightness(1.08); background: var(--hbkc-surface); }
+    .btn.warn { border-color: #d29922; background: #9e6a03; color: #fff; }
+    .btn.warn:hover:not(:disabled) { filter: none; background: #bb8009; }
     .btn:disabled { opacity: .5; cursor: default; }
     .note { margin-top: 7px; font-size: 11.5px; color: #d29922; }
-    .note.error { color: #f85149; white-space: pre-wrap; }
+    .note.error { color: var(--hbkc-danger); white-space: pre-wrap; }
     .steam { display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 7px 14px; border-bottom: 1px solid #232a32; color: #8b949e; font-size: 11.5px; }
-    .steam .state.error { color: #f85149; }
+      padding: 7px 14px; border-bottom: 1px solid color-mix(in srgb, var(--hbkc-border) 55%, transparent);
+      color: var(--hbkc-muted); font-size: 11.5px; }
+    .steam .state.error { color: var(--hbkc-danger); }
     .steam label { display: inline-flex; align-items: center; gap: 4px; }
-    .steam input { accent-color: #2ea043; }
+    .steam input { accent-color: var(--hbkc-accent); }
     .list { overflow: auto; padding: 4px 10px 10px; flex: 1; }
-    .item { display: flex; align-items: baseline; gap: 6px; padding: 6px 4px; border-bottom: 1px solid #1d242b; }
+    .item { display: flex; align-items: baseline; gap: 6px; padding: 6px 4px;
+      border-bottom: 1px solid color-mix(in srgb, var(--hbkc-border) 40%, transparent); }
     .item:last-child { border-bottom: 0; }
-    .item.owned .name { color: #6e7681; }
+    .item.owned .name { color: color-mix(in srgb, var(--hbkc-text) 45%, transparent); }
     .name { flex: 1; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
     .tag { flex: none; font-size: 9.5px; font-weight: 700; letter-spacing: .04em;
-      padding: 1px 6px; border-radius: 999px; background: #1f2933; color: #8b949e; }
-    .tag.owned { background: #1f3b57; color: #9ecbff; }
-    .tag.unlisted { background: #3a2d12; color: #e3b341; }
-    .tag.ok { background: #1f6f3f; color: #d7f5e3; }
-    .tag.fail { background: #5a1f1f; color: #ffb3ad; }
+      padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--hbkc-text) 9%, transparent);
+      color: var(--hbkc-muted); }
+    .tag.owned { background: color-mix(in srgb, var(--hbkc-accent) 30%, transparent);
+      color: color-mix(in srgb, var(--hbkc-on-accent) 92%, transparent); }
+    .tag.unlisted { background: rgba(210, 153, 34, .18); color: #e3b341; }
+    .tag.ok { background: rgba(46, 160, 67, .28); color: #d7f5e3; }
+    .tag.fail { background: rgba(248, 81, 73, .25); color: #ffb3ad; }
     .item .link { font-size: 10.5px; }
-    .empty { color: #8b949e; font-size: 12px; padding: 12px 6px; line-height: 1.5; }
-    .empty a { color: #58a6ff; text-decoration: none; }
+    .empty { color: var(--hbkc-muted); font-size: 12px; padding: 12px 6px; line-height: 1.5; }
+    .empty a { color: color-mix(in srgb, var(--hbkc-accent) 55%, #fff); text-decoration: none; }
     .empty a:hover { text-decoration: underline; }
     footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px;
-      border-top: 1px solid #232a32; background: #10151a; color: #8b949e; font-size: 11.5px; }
-    select { margin-left: 5px; padding: 4px 6px; border-radius: 6px; border: 1px solid #2b333c;
-      background: #0d1116; color: #e6edf3; font: inherit; }
-    .link { border: 0; background: transparent; color: #58a6ff; font: inherit; cursor: pointer; padding: 0; }
+      border-top: 1px solid color-mix(in srgb, var(--hbkc-border) 70%, transparent);
+      background: color-mix(in srgb, var(--hbkc-bg) 80%, #000); color: var(--hbkc-muted); font-size: 11.5px; }
+    select { margin-left: 5px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--hbkc-border);
+      background: color-mix(in srgb, var(--hbkc-bg) 70%, #000); color: var(--hbkc-text); font: inherit; }
+    .link { border: 0; background: transparent; color: color-mix(in srgb, var(--hbkc-accent) 55%, #fff);
+      font: inherit; cursor: pointer; padding: 0; }
     .link:hover { text-decoration: underline; }
-    .link:disabled { color: #6e7681; cursor: default; }
+    .link:disabled { color: color-mix(in srgb, var(--hbkc-text) 40%, transparent); cursor: default; }
     .toast { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); padding: 7px 12px;
-      border-radius: 8px; background: #238636; color: #fff; font-size: 12px; font-weight: 600;
+      border-radius: 8px; background: var(--hbkc-accent); color: var(--hbkc-on-accent); font-size: 12px; font-weight: 600;
       box-shadow: 0 6px 18px rgba(0,0,0,.4); pointer-events: none; max-width: 90%; }
-    .toast.error { background: #b62324; }
-    .toast.info { background: #1f6feb; }
+    .toast.error { background: #b62324; color: #fff; }
+    .toast.info { background: var(--hbkc-surface); color: var(--hbkc-text); }
   `;
+
+  /* Humble exposes shadcn-style HSL tokens on the document (--card,
+     --foreground, --border, --primary, …). Read them at runtime so the panel
+     follows the site's palette (and any future theme) instead of hardcoding
+     colours; fall back to sampling real elements if the tokens disappear. */
+  function applyTheme() {
+    if (!shadow || !shadow.host) return;
+    const host = shadow.host;
+    const root = document.body || document.documentElement;
+    if (!root) return;
+    const style = getComputedStyle(root);
+
+    const token = (name) => {
+      const raw = (style.getPropertyValue(name) || '').trim();
+      return raw ? 'hsl(' + raw.replace(/,/g, ' ').replace(/\s+/g, ' ').trim() + ')' : '';
+    };
+    const set = (prop, value) => {
+      if (value) host.style.setProperty(prop, value);
+    };
+
+    set('--hbkc-bg', token('--card'));
+    set('--hbkc-text', token('--foreground'));
+    set('--hbkc-border', token('--border'));
+    set('--hbkc-accent', token('--primary'));
+    set('--hbkc-on-accent', token('--primary-foreground'));
+    set('--hbkc-surface', token('--secondary'));
+    const muted = token('--muted-foreground');
+    if (muted) set('--hbkc-muted', 'color-mix(in srgb, ' + muted + ' 62%, transparent)');
+
+    if (!token('--card')) {
+      const isColor = (value) => value && value !== 'rgba(0, 0, 0, 0)' && value !== 'transparent';
+      const card = document.querySelector(CARD_SELECTOR);
+      const cardStyle = card ? getComputedStyle(card) : null;
+      if (cardStyle) {
+        if (isColor(cardStyle.backgroundColor)) set('--hbkc-bg', cardStyle.backgroundColor);
+        if (cardStyle.color) set('--hbkc-text', cardStyle.color);
+        if (isColor(cardStyle.borderColor)) set('--hbkc-border', cardStyle.borderColor);
+      }
+      const primaryButton = document.querySelector('button.bg-primary, a.bg-primary, [class*="bg-primary"]');
+      const primaryStyle = primaryButton ? getComputedStyle(primaryButton) : null;
+      if (primaryStyle && isColor(primaryStyle.backgroundColor)) set('--hbkc-accent', primaryStyle.backgroundColor);
+    }
+  }
 
   function el(tag, props, ...children) {
     const node = document.createElement(tag);
@@ -1043,9 +1101,26 @@
   /* Positioned from <body>, never inserted into Humble's React tree: mutating
      their markup before hydration triggers React #418 and the node gets
      dropped. Tailwind classes still apply, so the button looks native. */
+  const REDEEM_LINK_RE = /how to redeem|steam instructions|redeem key/i;
+
   function redeemLink() {
-    return Array.from(document.querySelectorAll('a[href*="support.humblebundle.com"]')).find((anchor) =>
-      /how to redeem/i.test((anchor.textContent || '').trim()),
+    const candidates = Array.from(document.querySelectorAll('a[href*="support.humblebundle.com"]')).filter((anchor) => {
+      const rect = anchor.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
+    if (!candidates.length) return null;
+
+    const first = document.querySelector(CARD_SELECTOR);
+    const cardTop = first ? first.getBoundingClientRect().top : Number.POSITIVE_INFINITY;
+    /* Header links above the cards. Single-item purchases can show two (e.g.
+       "How to Redeem Keys" plus "Steam Instructions"); use the lowest one so
+       the button lands under it, never on top of a visible link. */
+    const above = candidates.filter((anchor) => anchor.getBoundingClientRect().bottom <= cardTop + 2);
+    const pool = above.length ? above : candidates;
+    const matching = pool.filter((anchor) => REDEEM_LINK_RE.test((anchor.textContent || '').trim()));
+    const use = matching.length ? matching : pool;
+    return use.reduce((lowest, anchor) =>
+      anchor.getBoundingClientRect().bottom > lowest.getBoundingClientRect().bottom ? anchor : lowest,
     );
   }
 
@@ -1059,6 +1134,7 @@
         (button) => /^steam$/i.test((button.textContent || '').trim()) && /bg-primary/.test(button.className),
       ) || document.querySelector('button[class*="bg-primary"]');
     trigger.className = 'hbkc-trigger' + (sample ? ' ' + sample.className : '');
+    applyTheme();
 
     const host = document.createElement('div');
     host.id = 'hbkc-trigger-host';
@@ -1069,24 +1145,34 @@
     document.body.appendChild(host);
     state.triggerHost = host;
 
-    /* Right-aligned under "How to Redeem Keys". The list gets pushed down by
-       exactly enough that the space above and below the button equals the gap
-       between two cards, then the button is centred in that band. */
+    /* Right-aligned under the redeem/instructions link. The list gets pushed
+       down by exactly enough that the space above and below the button equals
+       the gap between two cards, and a small clearance keeps the button off
+       the link's underline. */
     state.placeTrigger = () => {
       const link = redeemLink();
       const card = document.querySelector(CARD_SELECTOR);
-      if (!link || !card) return;
+      if (!card) return;
 
-      const linkRect = link.getBoundingClientRect();
+      const CLEARANCE = 6;
       let cardRect = card.getBoundingClientRect();
       const container = card.parentElement;
+      const height = Math.round(host.getBoundingClientRect().height) || 36;
+
+      if (!link) {
+        /* No support link on this page: sit just above the card, right-aligned. */
+        host.style.left = Math.max(0, cardRect.right + window.scrollX) + 'px';
+        host.style.top = Math.max(0, cardRect.top + window.scrollY - height - CLEARANCE) + 'px';
+        return;
+      }
+
+      const linkRect = link.getBoundingClientRect();
 
       if (state.gapExtra == null) {
         const cards = document.querySelectorAll(CARD_SELECTOR);
         const cardGap =
           cards.length > 1 ? Math.max(0, Math.round(cards[1].getBoundingClientRect().top - cardRect.bottom)) : 20;
-        const height = Math.round(host.getBoundingClientRect().height) || 36;
-        const wanted = height + 2 * cardGap;
+        const wanted = height + 2 * cardGap + CLEARANCE;
         const current = Math.max(0, Math.round(cardRect.top - linkRect.bottom));
         state.gapExtra = Math.max(0, wanted - current);
       }
@@ -1102,8 +1188,7 @@
 
       host.style.left = Math.max(0, linkRect.right + window.scrollX) + 'px';
 
-      const height = Math.round(host.getBoundingClientRect().height) || 36;
-      const gapTop = linkRect.bottom + window.scrollY;
+      const gapTop = linkRect.bottom + window.scrollY + CLEARANCE;
       const gapBottom = cardRect.top + window.scrollY;
       const centred = gapTop + (gapBottom - gapTop) / 2 - height / 2;
       host.style.top = Math.max(gapTop, Math.min(centred, gapBottom - height)) + 'px';
@@ -1116,10 +1201,47 @@
     return true;
   }
 
+  /* Anchor the panel next to the Bulk Extractor button: in the free gutter to
+     the button's right when there is room (so it covers no key cards), else
+     tucked under the button as a fallback. */
+  function positionPanel() {
+    if (!panel || panel.hidden) return;
+    const trigger = state.trigger;
+    if (!trigger || !trigger.isConnected) {
+      panel.style.left = '';
+      panel.style.top = '';
+      return;
+    }
+
+    const rect = trigger.getBoundingClientRect();
+    const margin = 8;
+    const width = Math.min(420, Math.max(300, window.innerWidth - margin * 2));
+    const gutter = window.innerWidth - rect.right - margin;
+
+    let left;
+    let top;
+    if (gutter >= width) {
+      left = rect.right + margin;
+      top = Math.max(margin, rect.top - 6);
+    } else {
+      left = Math.min(Math.max(margin, rect.right - width), window.innerWidth - width - margin);
+      top = Math.min(rect.bottom + margin, Math.max(margin, window.innerHeight - 240));
+    }
+
+    panel.style.left = Math.round(left) + 'px';
+    panel.style.top = Math.round(top) + 'px';
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+    panel.style.width = Math.round(width) + 'px';
+    panel.style.maxHeight = Math.max(240, Math.round(window.innerHeight - top - 12)) + 'px';
+  }
+
   function togglePanel() {
     panel.hidden = !panel.hidden;
     if (!panel.hidden) {
       refresh();
+      applyTheme();
+      positionPanel();
       if (steam.status === 'idle') checkSteam(false);
     }
   }
@@ -1205,6 +1327,7 @@
     );
 
     shadow.append(el('style', {}, styles), pill, panel);
+    applyTheme();
     closeBtn.addEventListener('click', () => {
       panel.hidden = true;
     });
@@ -1225,14 +1348,18 @@
       checkSteam(false);
     });
 
+    const reposition = () => {
+      if (panel && !panel.hidden) positionPanel();
+    };
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, { passive: true });
+
     refresh();
   }
 
   function disarm() {
     state.armed = false;
-    state.redeemArmed = false;
     clearTimeout(armTimer);
-    clearTimeout(redeemTimer);
   }
 
   function selectableItems() {
@@ -1318,10 +1445,8 @@
       : 'Copy ' + plural(total, 'key', 'keys');
     copyBtn.className = 'btn' + (state.armed ? ' warn' : '');
 
-    redeemBtn.textContent = state.redeemArmed
-      ? 'Reveal ' + pending.length + ' & open Steam'
-      : 'Redeem ' + plural(redeemable, 'Steam key', 'Steam keys');
-    redeemBtn.className = 'btn secondary' + (state.redeemArmed ? ' warn' : '');
+    redeemBtn.textContent = 'Redeem ' + plural(redeemable, 'Steam key', 'Steam keys');
+    redeemBtn.className = 'btn secondary';
 
     hintEl.hidden = false;
     if (state.failures.length) {
@@ -1330,9 +1455,6 @@
     } else if (state.armed) {
       hintEl.className = 'note';
       hintEl.textContent = 'Revealing is permanent — Humble stops offering gift links for those items.';
-    } else if (state.redeemArmed) {
-      hintEl.className = 'note';
-      hintEl.textContent = 'Reveals the remaining keys and opens Steam’s redeem page to activate them.';
     } else if (steam.status === 'error' && steam.error) {
       hintEl.className = 'note';
       hintEl.textContent = 'Steam sync: ' + steam.error + ' — ownership labels unavailable.';
@@ -1422,7 +1544,6 @@
     const pending = state.items.filter((item) => item.kind === 'reveal' && isSteamItem(item));
     if (pending.length && !state.armed) {
       state.armed = true;
-      state.redeemArmed = false;
       clearTimeout(armTimer);
       armTimer = setTimeout(() => {
         state.armed = false;
@@ -1435,20 +1556,9 @@
     runCopy();
   }
 
+  /* Redeem reveals covered Steam keys on the first click — no second confirm. */
   function onRedeemClick() {
     if (state.busy) return;
-    const pending = state.items.filter((item) => item.kind === 'reveal' && isSteamItem(item));
-    if (pending.length && !state.redeemArmed) {
-      state.redeemArmed = true;
-      state.armed = false;
-      clearTimeout(redeemTimer);
-      redeemTimer = setTimeout(() => {
-        state.redeemArmed = false;
-        render();
-      }, 8000);
-      render();
-      return;
-    }
     disarm();
     runRedeem();
   }

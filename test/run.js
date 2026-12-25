@@ -178,18 +178,30 @@ const steamText = (dom) => sr(dom).querySelector('.steam .state').textContent;
       /how to redeem/i.test(a.textContent),
     );
     const firstCard = window.document.querySelector('[class*="bg-card"]');
+    const secondCard = window.document.querySelectorAll('[class*="bg-card"]')[1];
     redeemAnchor.getBoundingClientRect = () => ({ top: 40, bottom: 62, left: 900, right: 1180, width: 280, height: 22 });
     firstCard.getBoundingClientRect = () => ({ top: 120, bottom: 300, left: 24, right: 1180, width: 1156, height: 180 });
+    secondCard.getBoundingClientRect = () => ({ top: 320, bottom: 500, left: 24, right: 1180, width: 1156, height: 180 });
     triggerHost.getBoundingClientRect = () => ({ top: 0, bottom: 36, left: 0, right: 140, width: 140, height: 36 });
     window.dispatchEvent(new window.Event('resize'));
 
-    check('trigger centred in the header-to-list gap', parseFloat(triggerHost.style.top) === 73, triggerHost.style.top);
+    check('trigger centred in the header-to-list gap', parseFloat(triggerHost.style.top) === 76, triggerHost.style.top);
     check('trigger right edge tracks the redeem link', parseFloat(triggerHost.style.left) === 1180, triggerHost.style.left);
     check(
       'list is pushed down to match the card gap',
-      firstCard.parentElement.style.paddingTop !== '',
+      firstCard.parentElement.style.paddingTop === '24px',
       firstCard.parentElement.style.paddingTop,
     );
+
+    /* Panel opens beside the trigger in the free gutter, not over key cards. */
+    const panelEl = shadow.querySelector('.panel');
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1920 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1080 });
+    trigger.getBoundingClientRect = () => ({ top: 263, bottom: 299, left: 1316, right: 1412, width: 96, height: 36 });
+    window.dispatchEvent(new window.Event('resize'));
+    check('panel opens beside the trigger in the gutter', panelEl.style.left === '1420px', panelEl.style.left);
+    check('panel top aligns with the trigger', panelEl.style.top === '257px', panelEl.style.top);
+    check('panel no longer uses bottom-right anchoring', panelEl.style.right === 'auto' && panelEl.style.bottom === 'auto', panelEl.style.cssText);
     await waitFor(() => /Steam: 3 owned/.test(steamText(dom)));
     check('steam reports owned app count', steamText(dom) === 'Steam: 3 owned · 2 here', steamText(dom));
     check('owned Yakuza labelled', tagsOf(dom, 'Yakuza 6: Song of Life').includes('already owned'), tagsOf(dom, 'Yakuza 6: Song of Life'));
@@ -841,6 +853,72 @@ const steamText = (dom) => sr(dom).querySelector('.steam .state').textContent;
   } catch (err) {
     results.push({ name: 'steam-only extraction', ok: false, detail: err.message });
     console.error('steam-only scenario failed: ' + err.message);
+  }
+
+  /* Redeem reveals covered Steam keys on the first click; non-Steam reveal is untouched. */
+  try {
+    const revealStub = `
+      window.__reveals = [];
+      window.GM_xmlhttpRequest = function (options) { setTimeout(function () { options.onload({ status: 404, responseText: '' }); }, 1); };
+    `;
+    const revealCard = (title, label) => `
+      <div class="bg-card text-card-foreground shadow-xs flex flex-col rounded-xl border-0">
+        <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
+          <div class="flex min-w-0 flex-1 items-center gap-2">
+            <div data-testid="platform-icons"><div aria-label="${label}" role="img"></div></div>
+            <div class="text-base leading-normal font-normal text-accent truncate">${title}</div>
+          </div>
+          <div class="flex w-full flex-col gap-1 truncate"><button type="button"><span>Reveal</span></button></div>
+        </div>
+      </div>`;
+    const revealDom = load(
+      '<!doctype html><html><body><h1>Humble Choice Test</h1>' +
+        CARD('Steam Keyed', 'KEY1-AAAAA-BBBBB') +
+        revealCard('Steam Covered', 'Steam') +
+        revealCard('GOG Covered', 'GOG') +
+        '</body></html>',
+      PAGE_URL,
+      { fetchStub: revealStub },
+    );
+    const rw = revealDom.window;
+    await waitFor(() => rw.document.getElementById('hbkc-host'));
+    for (const button of Array.from(rw.document.querySelectorAll('button'))) {
+      if (!/^Reveal$/.test(button.textContent.trim())) continue;
+      button.addEventListener('click', () => {
+        const card = button.closest('[class*="bg-card"]');
+        const title = card.querySelector('[class*="text-accent"]').textContent.trim();
+        rw.__reveals.push(title);
+        setTimeout(() => {
+          button.querySelector('span').textContent =
+            title === 'Steam Covered' ? 'REVL-11111-22222' : 'GOGV-33333-44444';
+        }, 20);
+      });
+    }
+    openPanel(revealDom);
+    await waitFor(() => /1 unrevealed/.test(statusOf(revealDom)));
+    redeemButton(revealDom).click();
+    await waitFor(() => rw.__opened.length === 1, 20000);
+    const queuedReveal = JSON.parse(rw.localStorage.getItem('hbkc.pendingKeys') || 'null');
+    check(
+      'redeem reveals covered Steam keys without a second click',
+      Boolean(queuedReveal) && queuedReveal.keys.length === 2,
+      queuedReveal && queuedReveal.keys.length,
+    );
+    check(
+      'redeem queue includes the freshly revealed key',
+      Boolean(queuedReveal) && queuedReveal.keys.some((entry) => entry.key === 'REVL-11111-22222'),
+      queuedReveal && queuedReveal.keys,
+    );
+    check('only the Steam reveal button was clicked', rw.__reveals.join(',') === 'Steam Covered', rw.__reveals);
+    check(
+      'redeem hand-off happens on the first click',
+      /Sent 2 keys to the Steam tab/.test(sr(revealDom).querySelector('.toast').textContent),
+      sr(revealDom).querySelector('.toast').textContent,
+    );
+    revealDom.window.close();
+  } catch (err) {
+    results.push({ name: 'redeem auto-reveal', ok: false, detail: err.message });
+    console.error('auto-reveal scenario failed: ' + err.message);
   }
 
   const DLC_STEAM = `
