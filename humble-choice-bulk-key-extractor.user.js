@@ -12,6 +12,7 @@
 // @updateURL    https://raw.githubusercontent.com/zebz213/humble-keys-copier/main/humble-choice-bulk-key-extractor.user.js
 // @downloadURL  https://raw.githubusercontent.com/zebz213/humble-keys-copier/main/humble-choice-bulk-key-extractor.user.js
 // @homepageURL  https://github.com/zebz213/humble-keys-copier
+// @license      MIT
 // @grant        GM_setClipboard
 // @grant        GM_getValue
 // @grant        GM_setValue
