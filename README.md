@@ -31,7 +31,7 @@ The **Bulk Extractor** trigger floats exactly where an inline button would sit: 
 
 ## Redeeming
 
-**Redeem N Steam keys** reveals anything still unrevealed, copies the keys, writes them to a queue in userscript storage, and opens Steam's *Activate a Product* page. The same script runs there, shows a panel with the queued keys, and activates them through Steam's own `/account/ajaxregisterkey` endpoint — up to 4 requests in flight with a 150 ms stagger between starts, about as fast as Augmented Steam's bulk-activate (which fires every key at once) — with a result per key. Each row then shows *activated* or Steam's reason — already owned, invalid, used on another account, and so on.
+**Redeem N Steam keys** reveals anything still unrevealed, writes the keys to a short-lived queue in userscript storage, and opens Steam's *Activate a Product* page. The same script runs there, reads the queue into memory and clears the stored copy straight away, shows a panel with the queued keys, and activates them through Steam's own `/account/ajaxregisterkey` endpoint — up to 4 requests in flight with a 150 ms stagger between starts, about as fast as Augmented Steam's bulk-activate (which fires every key at once) — with a result per key. Each row then shows *activated* or Steam's reason — already owned, invalid, used on another account, and so on.
 
 All of that runs first-party on `store.steampowered.com`: the browser attaches your Steam session itself and the script reads the CSRF token (`g_sessionID`) from the page. The script never reads, copies or forwards Steam cookies.
 
@@ -73,6 +73,12 @@ The ownership check itself writes nothing to Steam: it is two GETs and a few sto
 
 Steam has no API that can activate keys. The Web API needs an API key, `IPlayerService/GetOwnedGames` only works for a public profile (and misses DLC and many packages), and there is no redeem endpoint. Steam OpenID proves who you are to a third-party site but does not produce a session that can activate keys. Automating the login form instead would mean handling your Steam password, email codes and captchas inside the script — worse than using the session the browser already has. Running the work on Steam's own page is the only clean path, so that is what the script does. The cost is one self-closing Steam tab when you click **Sync** (at most once per 6 hours).
 
+## Key handling and a compromised PC
+
+- **Redeem does not copy keys to the clipboard.** They travel through userscript storage only until the Steam tab loads them; that stored queue is cleared the moment the Steam tab reads it into memory, and an abandoned queue expires after 10 minutes. Re-clicking **Redeem** on the Humble page rebuilds the queue from the page at any time. Clipboard copy happens only when you press a **Copy** button, or as a fallback if the Steam popup was blocked (with a toast saying so).
+- **No Steam credentials are stored or read:** no password, cookies, API key or session id. The CSRF token (`g_sessionID`) is read from the Steam page in memory and never persisted.
+- **Limit:** against malware already running on the machine, no browser script can protect keys while they are displayed or being sent, or clipboard contents after you copy them. Reduce that exposure with a dedicated browser profile for key handling, Steam Guard Mobile Authenticator, OS/browser hardening, and by turning off clipboard history / clipboard cloud sync on shared or risky machines.
+
 ## Requirements
 
 - You must be signed in to Steam in the same browser, with the script allowed to reach `store.steampowered.com` (one `@connect` permission, used for title lookups) and to run on `store.steampowered.com/account/registerkey*` for the redeem and sync tab. No cookie permission is requested.
@@ -94,7 +100,7 @@ npm install jsdom
 NODE_PATH=/path/to/node_modules node test/run.js
 ```
 
-118 checks: unlisted labelling, trigger gating (absent without keys), appid pinning, parenthetical matching, DLC separators, 429 retry, failed-lookup recovery, suggest fallback, edition-suffix matching, mounting outside the React tree, label, Steam-button styling, gap-centred placement maths with list padding (including late rendering), card discovery, non-game rejection, title/key extraction, all copy formats, gift and keyless exclusion, owned detection and labels, skip-owned on/off, Steam-only extraction (non-Steam rows hidden, never revealed/copied/redeemed, platform-badge fallback), no-cookie guarantees, Humble Sync hand-off and popup-blocked error, Steam sync tab success/not-signed-in, the Steam-tab queue and per-key results, browser-speed concurrency capped at four with ordered starts, early stop on rate-limit code 53, ownership cache refresh from the redeem tab, arm/confirm before revealing, reveal re-read, en-GB/en-US title matching, and DLC resolution through the base game.
+121 checks: unlisted labelling, trigger gating (absent without keys), appid pinning, parenthetical matching, DLC separators, 429 retry, failed-lookup recovery, suggest fallback, edition-suffix matching, mounting outside the React tree, label, Steam-button styling, gap-centred placement maths with list padding (including late rendering), card discovery, non-game rejection, title/key extraction, all copy formats, gift and keyless exclusion, owned detection and labels, skip-owned on/off, Steam-only extraction (non-Steam rows hidden, never revealed/copied/redeemed, platform-badge fallback), no-cookie guarantees, Humble Sync hand-off and popup-blocked error, Steam sync tab success/not-signed-in, the Steam-tab queue and per-key results, queue cleared from storage on load, redeem leaving the clipboard untouched (with clipboard fallback only when the popup is blocked), browser-speed concurrency capped at four with ordered starts, early stop on rate-limit code 53, ownership cache refresh from the redeem tab, arm/confirm before revealing, reveal re-read, en-GB/en-US title matching, and DLC resolution through the base game.
 
 ## Layout
 

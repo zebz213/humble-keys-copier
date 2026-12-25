@@ -52,7 +52,7 @@ const STEAM_STUB = `
     configurable: true,
     value: { writeText(text) { window.__copied.push(text); return Promise.resolve(); } },
   });
-  window.open = function (url) { window.__opened.push(url); return null; };
+  window.open = function (url) { window.__opened.push(url); return { closed: false }; };
 
   window.GM_xmlhttpRequest = function (options) {
     setTimeout(function () {
@@ -256,10 +256,9 @@ const steamText = (dom) => sr(dom).querySelector('.steam .state').textContent;
     const queued = JSON.parse(window.localStorage.getItem('hbkc.pendingKeys') || 'null');
     check('redeem queues the seven unowned Steam keys', queued && queued.keys.length === 7, queued && queued.keys.length);
     check(
-      'redeem copies the keys as a fallback',
-      window.__copied.length === copiesBeforeRedeem + 1 &&
-        window.__copied[window.__copied.length - 1].split('\n').length === 7,
-      window.__copied.length,
+      'redeem leaves the clipboard alone on the normal path',
+      window.__copied.length === copiesBeforeRedeem,
+      window.__copied.length - copiesBeforeRedeem,
     );
     check('redeem never calls Steam from the Humble tab', window.__activated.length === 0, window.__activated.length);
 
@@ -289,9 +288,9 @@ const steamText = (dom) => sr(dom).querySelector('.steam .state').textContent;
     check('warning explains irreversibility', /permanent/.test(shadow.querySelector('.note').textContent));
 
     copyButton(dom).click();
-    await waitFor(() => window.__copied.length === 4, 20000);
+    await waitFor(() => window.__copied.length === 3, 20000);
     await waitFor(() => copyButton(dom).disabled === false);
-    const revealed = window.__copied[3].split('\n');
+    const revealed = window.__copied[2].split('\n');
     check('revealed key included after confirmation', revealed.includes('Mafia: The Old Country: FAKE3-AAAA3-BBBB3'), revealed[2]);
     check('reveal restores the full copy set', revealed.length === 7, revealed.length);
     check('no failure note on success', !/error|timed out/i.test(shadow.querySelector('.note').textContent || ''));
@@ -303,6 +302,34 @@ const steamText = (dom) => sr(dom).querySelector('.steam .state').textContent;
     results.push({ name: 'runner', ok: false, detail: err.message });
   } finally {
     dom.window.close();
+  }
+
+  /* Popup blocked on Redeem: clipboard is used only as that fallback. */
+  try {
+    const blockedRedeem = load(null, PAGE_URL, { owned: [YAKUZA_APPID, DYSMANTLE_APPID, 111] });
+    const brw = blockedRedeem.window;
+    await waitFor(() => brw.document.getElementById('hbkc-host'));
+    openPanel(blockedRedeem);
+    await waitFor(() => /Steam: 3 owned/.test(steamText(blockedRedeem)), 30000);
+    brw.open = function () {
+      return null;
+    };
+    redeemButton(blockedRedeem).click();
+    await waitFor(() => brw.__copied.length === 1, 20000);
+    check(
+      'blocked redeem popup falls back to the clipboard',
+      brw.__copied[0].split('\n').length === 7,
+      brw.__copied[0].split('\n').length,
+    );
+    check(
+      'blocked redeem says why it copied',
+      /Popup blocked/.test(sr(blockedRedeem).querySelector('.toast').textContent),
+      sr(blockedRedeem).querySelector('.toast').textContent,
+    );
+    blockedRedeem.window.close();
+  } catch (err) {
+    results.push({ name: 'blocked redeem popup', ok: false, detail: err.message });
+    console.error('blocked redeem scenario failed: ' + err.message);
   }
 
   try {
@@ -532,6 +559,11 @@ const steamText = (dom) => sr(dom).querySelector('.steam .state').textContent;
     await waitFor(() => steamWindow.document.getElementById('hbkc-steam-host'));
     const steamShadow = steamWindow.document.getElementById('hbkc-steam-host').shadowRoot;
 
+    check(
+      'steam tab clears the queued keys from storage on load',
+      steamWindow.localStorage.getItem('hbkc.pendingKeys') === 'null',
+      steamWindow.localStorage.getItem('hbkc.pendingKeys'),
+    );
     check('steam tab shows the queued keys', steamShadow.querySelectorAll('.item').length === 3);
     check(
       'steam tab names the source month',

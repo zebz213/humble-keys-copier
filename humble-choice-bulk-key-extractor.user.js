@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Humble Choice Bulk Key Extractor
 // @namespace    https://violentmonkey.github.io/
-// @version      3.6.2
+// @version      3.6.3
 // @description  Copy every key from a Humble Choice month in one click, label keys for games you already own on Steam, and redeem the rest to your Steam account.
 // @author       zebz213
 // @match        https://www.humblebundle.com/home/library
@@ -78,7 +78,7 @@
      clock; the code-53 stop is kept. */
   const ACTIVATE_CONCURRENCY = 4;
   const ACTIVATE_GAP_MS = 150;
-  const ACTIVATE_TTL_MS = 45 * 60 * 1000;
+  const ACTIVATE_TTL_MS = 10 * 60 * 1000;
 
   const REVEAL_GAP_MS = 700;
   const REVEAL_TIMEOUT_MS = 15000;
@@ -1332,7 +1332,7 @@
       hintEl.textContent = 'Revealing is permanent — Humble stops offering gift links for those items.';
     } else if (state.redeemArmed) {
       hintEl.className = 'note';
-      hintEl.textContent = 'Reveals the remaining keys, copies them one per line, and opens Steam’s redeem page to activate them.';
+      hintEl.textContent = 'Reveals the remaining keys and opens Steam’s redeem page to activate them.';
     } else if (steam.status === 'error' && steam.error) {
       hintEl.className = 'note';
       hintEl.textContent = 'Steam sync: ' + steam.error + ' — ownership labels unavailable.';
@@ -1544,9 +1544,23 @@
 
   async function handOff(targets, message) {
     settings.set(PENDING_KEY, { keys: targets, source: pageTitle(), at: Date.now() });
+    let win = null;
+    try {
+      win = window.open(REDEEM_URL, '_blank');
+    } catch (err) {
+      win = null;
+    }
+
+    /* Normal path: keys travel through storage to the Steam tab, not the
+       clipboard (clipboard history / other apps are a prime swipe target). */
+    if (win) {
+      toast(message);
+      return;
+    }
+
+    /* Only when the popup was blocked do we fall back to the clipboard. */
     if (targets.length) await copyText(targets.map((target) => target.key).join('\n'));
-    window.open(REDEEM_URL, '_blank', 'noopener');
-    toast(message);
+    toast('Popup blocked — keys copied instead', 'error');
   }
 
   async function runRedeem() {
@@ -1744,6 +1758,10 @@
 
   function buildPanel(pending) {
     const entries = pending.keys.slice();
+    /* The Steam tab now holds the keys in memory only — clear the stored copy
+       immediately so nothing is left at rest (re-clicking Redeem on Humble
+       rebuilds the queue from the page at any time). */
+    settings.set(PENDING_KEY, null);
     const host = document.createElement('div');
     host.id = 'hbkc-steam-host';
     (document.body || document.documentElement).appendChild(host);
