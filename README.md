@@ -5,13 +5,15 @@ A Violentmonkey userscript for the redesigned Humble library. Open a Humble Choi
 ## Install
 
 1. Install [Violentmonkey](https://violentmonkey.github.io/).
-2. Install the script from GitHub: <https://raw.githubusercontent.com/zebz213/humble-keys-copier/main/humble-choice-bulk-key-extractor.user.js> — Violentmonkey opens its install page, click **Install**. (Or download `humble-choice-bulk-key-extractor.user.js` and use Dashboard → **+** → **Install from file**.)
+2. Install the script — either from **Greasy Fork**: <https://greasyfork.org/en/scripts/612974-humble-choice-bulk-key-extractor>, or directly from GitHub: <https://raw.githubusercontent.com/zebz213/humble-keys-copier/main/humble-choice-bulk-key-extractor.user.js> (Violentmonkey opens its install page, click **Install**). Or download `humble-choice-bulk-key-extractor.user.js` and use Dashboard → **+** → **Install from file**.
 3. Go to <https://www.humblebundle.com/home/library> and open the month (e.g. **November 2026 Humble Choice**).
 4. First time you open the panel, Violentmonkey asks permission to talk to `store.steampowered.com` — that's the title→appid lookups and the Steam tab hand-off. Deny it and copying still works, just without ownership labels. The script asks for no cookie permission.
 
 ## Updates
 
 The metadata carries `@updateURL`/`@downloadURL` pointing at `main` on GitHub, so installing from the GitHub link above once is all that's needed: Violentmonkey checks that URL on its normal update schedule (or **Check for updates** in the dashboard) and updates when `@version` increases. To publish a new version, bump `@version`, commit and push to `main` — no reinstall required.
+
+The [Greasy Fork listing](https://greasyfork.org/en/scripts/612974-humble-choice-bulk-key-extractor) mirrors this repo through Greasy Fork's **automatic source sync** from the same raw `main` URL, so a push also updates the Greasy Fork version (no separate upload).
 
 ## Use
 
